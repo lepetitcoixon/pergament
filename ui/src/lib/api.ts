@@ -28,6 +28,7 @@ export interface BibleBook {
   chapter_title: string;
   book_document_id: number | null;
   chapters: number;
+  chapter_numbers?: number[];
 }
 
 export interface PubCard {

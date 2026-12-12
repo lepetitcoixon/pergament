@@ -28,6 +28,7 @@ import { BibleView } from "@/views/bible";
 import { ChaptersView } from "@/views/chapters";
 import { CategoryView, LibraryView } from "@/views/library";
 import { MediaCategoryView } from "@/views/media";
+import { PublicationView } from "@/views/publication";
 
 let publications: PubCard[];
 let items: CatalogEntry[];
@@ -366,6 +367,49 @@ describe("Chapters of a Bible book", () => {
     renderIn(<ChaptersView dir="nwtsty_2" book={66} />);
     expect(await screen.findByText("22")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Introduction video/ })).toBeNull();
+  });
+
+  it("renders sparse chapter numbers in ChaptersView and books in a single-root Bible", async () => {
+    backend.publication = () => ({
+      card: card({ dir: "nwtp_276", symbol: "nwtp", title: "NWT bertsetak", isBible: true }),
+      toc: [
+        {
+          title: "LIBURUAK",
+          document_id: null,
+          bible_book: null,
+          children: [
+            {
+              title: "IDAZKI HEBREAR-ARAMEARRAK",
+              document_id: null,
+              bible_book: null,
+              children: [{ title: "Hasiera", document_id: 0, bible_book: 1, children: [] }],
+            },
+          ],
+        },
+      ],
+      books: [
+        {
+          number: 1,
+          title: "Hasiera",
+          chapter_title: "Hasiera",
+          book_document_id: 0,
+          chapters: 3,
+          chapter_numbers: [2, 7, 49],
+        },
+      ],
+    });
+    backend.book_overview = () => ({ document: null, video: null });
+
+    const pub = renderIn(<PublicationView dir="nwtp_276" />);
+    expect(await screen.findByText("IDAZKI HEBREAR-ARAMEARRAK")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hasiera" })).toBeTruthy();
+    pub.unmount();
+
+    renderIn(<ChaptersView dir="nwtp_276" book={1} />);
+    expect(await screen.findByRole("button", { name: "2" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "7" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "49" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "1" })).toBeNull();
   });
 });
 

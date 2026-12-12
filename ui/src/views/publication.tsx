@@ -58,6 +58,9 @@ function BookSection({ dir, node }: { dir: string; node: TocNode }) {
 }
 
 function BooksTab({ dir, node }: { dir: string; node: TocNode }) {
+  if (node.children.some((c) => c.bible_book != null)) {
+    return <BookSection dir={dir} node={node} />;
+  }
   // The books tab holds one child per Testament; they stack, so the books keep their room.
   return (
     <div className="flex flex-col gap-10">
@@ -180,7 +183,7 @@ export function PublicationView({ dir, tab }: { dir: string; tab?: number }) {
           <FavoriteButton card={detail.card} />
         </AppBar>
         <div className="page flex-1 overflow-y-auto">
-          <DocList dir={dir} nodes={toc[0]?.children ?? []} />
+          {toc[0] && hasBooks(toc[0]) ? <BooksTab dir={dir} node={toc[0]} /> : <DocList dir={dir} nodes={toc[0]?.children ?? []} />}
         </div>
       </>
     );

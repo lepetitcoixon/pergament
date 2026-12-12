@@ -24,7 +24,23 @@ export interface Book {
   number: number;
   title: string;
   chapters: number;
+  chapter_numbers?: number[];
   abbreviation?: string;
+}
+
+/** Chapter numbers of `book`, falling back to `1..=chapters` when `chapter_numbers` is absent. */
+export function bookChapters(book: { chapters: number; chapter_numbers?: number[] }): number[] {
+  return book.chapter_numbers ?? Array.from({ length: book.chapters }, (_, i) => i + 1);
+}
+
+/** Whether `book` contains `chapter`. */
+function hasChapter(book: { chapters: number; chapter_numbers?: number[] }, chapter: number): boolean {
+  return book.chapter_numbers ? book.chapter_numbers.includes(chapter) : chapter >= 1 && chapter <= book.chapters;
+}
+
+/** Whether `book` is a true single-chapter book (chapter 1 only), not a sparse book with 1 chapter like chapter 19. */
+function isSingleChapterBook(book: { chapters: number; chapter_numbers?: number[] }): boolean {
+  return book.chapter_numbers ? book.chapter_numbers.length === 1 && book.chapter_numbers[0] === 1 : book.chapters === 1;
 }
 
 /**
@@ -34,7 +50,7 @@ export interface Book {
  */
 export function namedBooks(
   toc: TocNode[],
-  books: { number: number; title: string; chapters: number }[],
+  books: { number: number; title: string; chapters: number; chapter_numbers?: number[] }[],
   abbreviations: Record<number, string> = {},
 ): Book[] {
   const names = new Map<number, string>();
@@ -47,6 +63,7 @@ export function namedBooks(
   return books.map((b) => ({
     number: b.number,
     chapters: b.chapters,
+    ...(b.chapter_numbers ? { chapter_numbers: b.chapter_numbers } : {}),
     title: names.get(b.number) ?? b.title,
     ...(abbreviations[b.number] ? { abbreviation: abbreviations[b.number] } : {}),
   }));
@@ -115,12 +132,12 @@ export function parseReference(input: string, books: Book[]): Reference | null {
   /** The place in `book`, or null when it has no such chapter. */
   const place = (book: Book): Reference | null => {
     // A single number after a book of one chapter ("Jude 5") is the verse.
-    if (book.chapters === 1 && m[3] && !m[4]) {
+    if (isSingleChapterBook(book) && m[3] && !m[4]) {
       const v = verses(Number(m[3]));
       return v && { book: book.number, chapter: 1, ...v };
     }
-    const chapter = m[3] ? Number(m[3]) : 1;
-    if (chapter < 1 || chapter > book.chapters) return null;
+    const chapter = m[3] ? Number(m[3]) : (bookChapters(book)[0] ?? 1);
+    if (!hasChapter(book, chapter)) return null;
     if (!m[4]) return m[5] ? null : { book: book.number, chapter, verse: null };
     const v = verses(Number(m[4]));
     return v && { book: book.number, chapter, ...v };
@@ -128,7 +145,7 @@ export function parseReference(input: string, books: Book[]): Reference | null {
   const named = (test: (n: string) => boolean) => books.filter((b) => bookNames(b.title).some(test));
   const shortest = (a: Book, b: Book) => a.title.length - b.title.length || a.number - b.number;
   // Started names try books of several chapters first: "Phil 4" is Philippians 4, not Philemon 4 (the verse).
-  const longFirst = (a: Book, b: Book) => Number(a.chapters === 1) - Number(b.chapters === 1) || shortest(a, b);
+  const longFirst = (a: Book, b: Book) => Number(isSingleChapterBook(a)) - Number(isSingleChapterBook(b)) || shortest(a, b);
   const tiers = [
     books.filter((b) => bookNames(b.title).includes(query) || (b.abbreviation && exact(b.abbreviation) === exact(typed))).sort(shortest),
     named((n) => n.startsWith(query)).sort(longFirst),
@@ -177,7 +194,8 @@ export function parseReferences(input: string, books: Book[]): ListedReference[]
     // "Jud 5, 7": after a single number in a book of one chapter, the comma lists another verse.
     const single = reference.match(/^(.*?\d+(?:\s*[-–]\s*\d+)?)(\s*,\s*\d+(?:\s*[-–]\s*\d+)?)$/u);
     const verse = single && parseReference(single[1], books);
-    if (single && verse && books.find((b) => b.number === verse.book)?.chapters === 1) {
+    const verseBook = verse ? books.find((b) => b.number === verse.book) : undefined;
+    if (single && verse && verseBook && isSingleChapterBook(verseBook)) {
       first = verse;
       [reference, list] = [single[1], single[2] + list];
     }
@@ -201,7 +219,7 @@ export function parseReferences(input: string, books: Book[]): ListedReference[]
     return true;
   };
   if (!more(list, reference.length, first.chapter)) return null;
-  const chapters = books.find((b) => b.number === book)?.chapters ?? 0;
+  const bookObj = books.find((b) => b.number === book);
   let at = head.length + 1;
   for (const part of rest) {
     const c = part.match(/^(\s*)((\d+)\s*[:,.]\s*(\d+)(?:\s*[-–]\s*(\d+))?)((?:\s*,\s*\d+(?:\s*[-–]\s*\d+)?)*)\s*$/);
@@ -212,7 +230,7 @@ export function parseReferences(input: string, books: Book[]): ListedReference[]
     }
     const [chapter, verse] = [Number(c[3]), Number(c[4])];
     const verseEnd = c[5] ? Number(c[5]) : undefined;
-    if (chapter < 1 || chapter > chapters || verse < 1 || (verseEnd != null && verseEnd < verse)) return null;
+    if (!bookObj || !hasChapter(bookObj, chapter) || verse < 1 || (verseEnd != null && verseEnd < verse)) return null;
     const start = at + c[1].length;
     out.push({
       ref: { book, chapter, verse, ...(verseEnd != null ? { verseEnd } : {}) },
@@ -277,11 +295,16 @@ export function bibleStackFor(view: View, dir: string, books: BibleBook[]): View
     const { book, chapter, verse } = view.target.kind.chapter;
     const info = books.find((b) => b.number === book);
     if (info) {
-      return [
-        { name: "publication", dir },
-        { name: "chapters", dir, book },
-        { name: "reader", target: chapterTarget(dir, book, Math.min(chapter, info.chapters), verse) },
-      ];
+      const chs = bookChapters(info);
+      if (chs.length > 0) {
+        const targetChapter = chs.includes(chapter) ? chapter : (chs.filter((c) => c <= chapter).pop() ?? chs[0]);
+        return [
+          { name: "publication", dir },
+          { name: "chapters", dir, book },
+          { name: "reader", target: chapterTarget(dir, book, targetChapter, verse) },
+        ];
+      }
+      return [{ name: "publication", dir }];
     }
   } else if (view.name === "chapters" && books.some((b) => b.number === view.book)) {
     return [

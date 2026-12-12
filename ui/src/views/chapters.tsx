@@ -5,6 +5,7 @@ import { AppBar, useApp } from "@/app";
 import { api, chapterTarget, documentTarget, type BookOverview, type Page } from "@/lib/api";
 import { usePublication } from "./publication";
 import { hydrateMedia } from "@/lib/media";
+import { bookChapters } from "@/lib/bible";
 import { t } from "@/lib/i18n";
 import { BookmarksButton } from "@/components/bookmarks";
 
@@ -79,7 +80,7 @@ export function ChaptersView({ dir, book }: { dir: string; book: number }) {
         <div className="page shrink-0 lg:min-w-0 lg:flex-1 lg:overflow-y-auto">
           <h2 className="mb-3 text-sm font-semibold">{t("Chapters")}</h2>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(3.5rem,1fr))] gap-2">
-            {Array.from({ length: info.chapters }, (_, i) => i + 1).map((ch) => (
+            {bookChapters(info).map((ch) => (
               <button
                 key={ch}
                 onClick={() => openTarget(chapterTarget(dir, book, ch))}
