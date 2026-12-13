@@ -303,10 +303,11 @@ impl Publication {
         let mut books: Vec<BibleBook> = stmt
             .query_map([], book_from_row)?
             .collect::<rusqlite::Result<_>>()?;
-        let mut ch_stmt = self
-            .conn
-            .prepare("SELECT BookNumber, ChapterNumber FROM BibleChapter ORDER BY BookNumber, ChapterNumber")?;
-        let mut by_book: std::collections::HashMap<i64, Vec<i64>> = std::collections::HashMap::new();
+        let mut ch_stmt = self.conn.prepare(
+            "SELECT BookNumber, ChapterNumber FROM BibleChapter ORDER BY BookNumber, ChapterNumber",
+        )?;
+        let mut by_book: std::collections::HashMap<i64, Vec<i64>> =
+            std::collections::HashMap::new();
         for row in ch_stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
             let (book_num, ch_num) = row?;
             by_book.entry(book_num).or_default().push(ch_num);
@@ -331,9 +332,9 @@ impl Publication {
             )
             .optional()?
             .ok_or_else(|| Error::NotFound(format!("Bible book {number}")))?;
-        let mut ch_stmt = self
-            .conn
-            .prepare("SELECT ChapterNumber FROM BibleChapter WHERE BookNumber = ?1 ORDER BY ChapterNumber")?;
+        let mut ch_stmt = self.conn.prepare(
+            "SELECT ChapterNumber FROM BibleChapter WHERE BookNumber = ?1 ORDER BY ChapterNumber",
+        )?;
         let chs: Vec<i64> = ch_stmt
             .query_map([number], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
