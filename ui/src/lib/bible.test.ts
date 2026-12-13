@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bibleFor, bibleStackFor, namedBooks, parseReference, parseReferences, type Book } from "./bible";
+import { bibleFor, bibleStackFor, bookChapters, namedBooks, parseReference, parseReferences, type Book } from "./bible";
 import { linkEdit } from "./note-links";
 import { chapterTarget, documentTarget, type BibleBook } from "./api";
 import type { View } from "./nav";
@@ -288,5 +288,46 @@ describe("bibleStackFor", () => {
   it("opens the book list for anything else", () => {
     expect(bibleStackFor({ name: "publication", dir: "nwt_X" }, "nwt_E", books)).toEqual(list);
     expect(bibleStackFor({ name: "bible" }, "nwt_E", books)).toEqual(list);
+  });
+
+  it("handles sparse chapter_numbers", () => {
+    const sparseBooks: BibleBook[] = [
+      { ...bibleBook(1, 4), chapter_numbers: [2, 3, 7, 49] },
+    ];
+    expect(bibleStackFor(reading(1, 7, 1), "nwt_E", sparseBooks)[2]).toEqual({
+      name: "reader", target: chapterTarget("nwt_E", 1, 7, 1),
+    });
+    expect(bibleStackFor(reading(1, 10, 1), "nwt_E", sparseBooks)[2]).toEqual({
+      name: "reader", target: chapterTarget("nwt_E", 1, 7, 1),
+    });
+    expect(bibleStackFor(reading(1, 1, 1), "nwt_E", sparseBooks)[2]).toEqual({
+      name: "reader", target: chapterTarget("nwt_E", 1, 2, 1),
+    });
+  });
+});
+
+describe("sparse Bible chapters", () => {
+  const sparse: Book[] = [
+    { number: 1, title: "Hasiera", chapters: 4, chapter_numbers: [2, 3, 7, 49] },
+    { number: 3, title: "Lebitarrena", chapters: 1, chapter_numbers: [19] },
+  ];
+
+  it("returns chapter_numbers when present and falls back to 1..=chapters", () => {
+    expect(bookChapters(sparse[0])).toEqual([2, 3, 7, 49]);
+    expect(bookChapters({ chapters: 3 })).toEqual([1, 2, 3]);
+  });
+
+  it("validates references against sparse chapters", () => {
+    expect(parseReference("Hasiera 1:1", sparse)).toBeNull();
+    expect(parseReference("Hasiera 2:18", sparse)).toEqual({ book: 1, chapter: 2, verse: 18 });
+    expect(parseReference("Hasiera 49:10", sparse)).toEqual({ book: 1, chapter: 49, verse: 10 });
+    expect(parseReference("Hasiera", sparse)).toEqual({ book: 1, chapter: 2, verse: null });
+    expect(parseReference("Lebitarrena 19:18", sparse)).toEqual({ book: 3, chapter: 19, verse: 18 });
+    expect(parseReference("Lebitarrena 5", sparse)).toBeNull();
+    expect(parseReferences("Hasiera 2:18; 49:10", sparse)).toEqual([
+      { ref: { book: 1, chapter: 2, verse: 18 }, start: 0, end: 12 },
+      { ref: { book: 1, chapter: 49, verse: 10 }, start: 14, end: 19 },
+    ]);
+    expect(parseReferences("Hasiera 2:18; 1:1", sparse)).toBeNull();
   });
 });

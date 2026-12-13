@@ -3,7 +3,7 @@
 use crate::Result;
 use crate::library::{Entry, Library};
 use crate::links::Link;
-use crate::reader::Publication;
+use crate::reader::{BibleBook, Publication};
 use crate::render::{RenderOptions, Renderer, file_url_for_dir};
 
 /// Something a viewer can show.
@@ -83,8 +83,8 @@ pub fn find_document(
     Ok(None)
 }
 
-/// The Bible book number if `document_id` is a book document of `entry`.
-fn bible_book_of(library: &Library, entry: &Entry, document_id: i64) -> Result<Option<i64>> {
+/// The Bible book if `document_id` is a book document of `entry`.
+fn bible_book_of(library: &Library, entry: &Entry, document_id: i64) -> Result<Option<BibleBook>> {
     let publication = Publication::open(library, entry)?;
     if !publication.is_bible() {
         return Ok(None);
@@ -92,8 +92,7 @@ fn bible_book_of(library: &Library, entry: &Entry, document_id: i64) -> Result<O
     Ok(publication
         .bible_books()?
         .into_iter()
-        .find(|b| b.book_document_id == Some(document_id))
-        .map(|b| b.number))
+        .find(|b| b.book_document_id == Some(document_id)))
 }
 
 /// Turn a clicked link into a target inside the library, if possible.
@@ -120,13 +119,13 @@ pub fn resolve(library: &Library, current: Option<&Entry>, link: &Link) -> Resul
         Link::Document {
             meps_document_id, ..
         } => match find_document(library, *meps_document_id, current)? {
-            // A Bible book document has no text of its own: open chapter 1.
+            // A Bible book document has no text of its own: open its first chapter.
             Some((e, id)) => Some(match bible_book_of(library, &e, id)? {
                 Some(book) => Target {
                     publication: e.dir_name,
                     kind: TargetKind::Chapter {
-                        book,
-                        chapter: 1,
+                        book: book.number,
+                        chapter: book.chapter_numbers.first().copied().unwrap_or(1),
                         verse: 1,
                     },
                 },
@@ -146,7 +145,7 @@ pub fn resolve(library: &Library, current: Option<&Entry>, link: &Link) -> Resul
             Some((e, id)) => bible_book_of(library, &e, id)?.map(|book| Target {
                 publication: e.dir_name,
                 kind: TargetKind::Chapter {
-                    book,
+                    book: book.number,
                     chapter: *chapter,
                     verse: *verse,
                 },

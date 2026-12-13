@@ -28,6 +28,7 @@ import { OutlineSection } from "@/components/outline-section";
 import { splitPage, verseKeyFromId } from "@/lib/page";
 import { cn } from "@/lib/utils";
 import { addDays, fromDateNumber, isoDate, longDate } from "@/lib/dates";
+import { bookChapters } from "@/lib/bible";
 import { ReferencePane, type PaneRef } from "@/components/reference-pane";
 import { usePublication } from "./publication";
 import { t } from "@/lib/i18n";
@@ -599,16 +600,18 @@ export function ReaderView({
       return;
     }
     if (!chapter || !books) return;
-    const book = books.find((b) => b.number === chapter.book);
-    if (!book) return;
-    let [b, c] = [chapter.book, chapter.chapter + delta];
-    if (c < 1) {
-      const prev = books.find((x) => x.number === b - 1);
-      if (!prev) return;
-      [b, c] = [prev.number, prev.chapters];
-    } else if (c > book.chapters) {
-      if (!books.some((x) => x.number === b + 1)) return;
-      [b, c] = [b + 1, 1];
+    const bookIdx = books.findIndex((b) => b.number === chapter.book);
+    if (bookIdx < 0) return;
+    const chs = bookChapters(books[bookIdx]);
+    const chIdx = chs.indexOf(chapter.chapter);
+    let [b, c] = [chapter.book, chIdx >= 0 ? chs[chIdx + delta] : undefined];
+    if (c === undefined) {
+      let i = bookIdx + delta;
+      while (i >= 0 && i < books.length && bookChapters(books[i]).length === 0) i += delta;
+      if (i < 0 || i >= books.length) return;
+      const nextChs = bookChapters(books[i]);
+      b = books[i].number;
+      c = delta > 0 ? nextChs[0] : nextChs[nextChs.length - 1];
     }
     replace({ name: "reader", target: chapterTarget(target.publication, b, c) });
   };

@@ -386,7 +386,7 @@ pub(crate) fn index_publication(conn: &Connection, library: &Library, entry: &En
     }
     if publication.is_bible() {
         for book in publication.bible_books()? {
-            for chapter in 1..=book.chapters {
+            for &chapter in &book.chapter_numbers {
                 let content = publication.chapter(book.number, chapter)?;
                 let extracted = crate::search_index::extract_chapter_blocks(
                     &content.content,

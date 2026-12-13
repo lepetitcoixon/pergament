@@ -35,6 +35,7 @@ pub struct BibleBook {
     pub chapter_title: String,
     pub book_document_id: Option<i64>,
     pub chapters: i64,
+    pub chapter_numbers: Vec<i64>,
 }
 
 /// A verse position: book, chapter, verse.
@@ -299,20 +300,47 @@ impl Publication {
         let mut stmt = self
             .conn
             .prepare(&format!("{BOOK_SELECT} ORDER BY b.BibleBookId"))?;
-        let rows = stmt.query_map([], book_from_row)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut books: Vec<BibleBook> = stmt
+            .query_map([], book_from_row)?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut ch_stmt = self.conn.prepare(
+            "SELECT BookNumber, ChapterNumber FROM BibleChapter ORDER BY BookNumber, ChapterNumber",
+        )?;
+        let mut by_book: std::collections::HashMap<i64, Vec<i64>> =
+            std::collections::HashMap::new();
+        for row in ch_stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
+            let (book_num, ch_num) = row?;
+            by_book.entry(book_num).or_default().push(ch_num);
+        }
+        for book in &mut books {
+            if let Some(chs) = by_book.remove(&book.number) {
+                book.chapters = chs.len() as i64;
+                book.chapter_numbers = chs;
+            }
+        }
+        Ok(books)
     }
 
     pub fn bible_book(&self, number: i64) -> Result<BibleBook> {
         self.require_bible()?;
-        self.conn
+        let mut book = self
+            .conn
             .query_row(
                 &format!("{BOOK_SELECT} WHERE b.BibleBookId = ?1"),
                 [number],
                 book_from_row,
             )
             .optional()?
-            .ok_or_else(|| Error::NotFound(format!("Bible book {number}")))
+            .ok_or_else(|| Error::NotFound(format!("Bible book {number}")))?;
+        let mut ch_stmt = self.conn.prepare(
+            "SELECT ChapterNumber FROM BibleChapter WHERE BookNumber = ?1 ORDER BY ChapterNumber",
+        )?;
+        let chs: Vec<i64> = ch_stmt
+            .query_map([number], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        book.chapters = chs.len() as i64;
+        book.chapter_numbers = chs;
+        Ok(book)
     }
 
     pub fn chapter(&self, book: i64, chapter: i64) -> Result<Chapter> {
@@ -1096,6 +1124,7 @@ fn book_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<BibleBook> {
         chapter_title: r.get(2)?,
         book_document_id: r.get(3)?,
         chapters: r.get(4)?,
+        chapter_numbers: Vec::new(),
     })
 }
 
